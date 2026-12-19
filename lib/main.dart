@@ -33,7 +33,7 @@ class _HomePageState extends State<HomePage> {
     final f = result.single;
     setState(() {
       name = f.name;
-      sizeMb = f.size / 1024 / 1024;
+      sizeMb = (f.lengthSync() ?? 0) / 1024 / 1024;
       target = (sizeMb * 0.3).clamp(3, 100);
     });
   }
