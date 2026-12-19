@@ -28,7 +28,7 @@ class _HomePageState extends State<HomePage> {
   bool mute = false;
 
   Future<void> pick() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.video);
+    final result = await FilePicker.pickFiles(type: FileType.video);
     if (result == null) return;
     final f = result.files.single;
     setState(() {
