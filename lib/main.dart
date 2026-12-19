@@ -134,7 +134,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> pickAndCompress() async {
-    final picked = await FilePicker.platform.pickFiles();
+    final picked = await FilePicker.pickFiles();
     final path = picked?.files.single.path;
     if (path == null) return;
     setState(() => status = 'جاري الضغط...');
