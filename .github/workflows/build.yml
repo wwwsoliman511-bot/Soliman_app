@@ -17,7 +17,7 @@ jobs:
           mv lib/main.dart /tmp/main.dart
           flutter create --platforms=android --project-name soliman_app .
           mv /tmp/main.dart lib/main.dart
-          flutter pub add file_picker
+           flutter pub add file_picker shared_preferences path_provider archive flutter_image_compress light_compressor_v2
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
