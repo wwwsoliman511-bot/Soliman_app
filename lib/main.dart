@@ -304,3 +304,175 @@ class _BrowserTabState extends State<BrowserTab> {
         },
       ));
       if (settings.desktop) controller.setUserAgent('Mozilla/5.0');
+        controller.loadRequest(Uri.parse(settings.homepage));
+  }
+
+  void go(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final isUrl = t.contains('.') && !t.contains(' ');
+    final url = isUrl
+        ? (t.startsWith('http') ? t : 'https://$t')
+        : settings.searchUrl(t);
+    controller.loadRequest(Uri.parse(url));
+  }
+
+  Future<void> askBeforeDownload(String url) async {
+    if (!mounted) return;
+    final name = Uri.decodeComponent(Uri.parse(url).path.split('/').last);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('قبل التنفيذ'),
+        content: Text('تبغى تنزّل هذا الملف؟\n$name'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إلغاء')),
+          TextButton(
+              onPressed: () => Navigator.pop(context, 'normal'),
+              child: const Text('تنزيل عادي')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, 'compress'),
+              child: const Text('تنزيل ثم ضغط')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    String quality = settings.quality;
+    if (choice == 'compress' && mounted) {
+      final q = await showDialog<String>(
+        context: context,
+        builder: (_) => SimpleDialog(
+          title: const Text('اختر جودة الضغط'),
+          children: [
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'small'),
+                child: const Text('صغير - توفير أكثر')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'balanced'),
+                child: const Text('متوازن')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'high'),
+                child: const Text('عالي')),
+          ],
+        ),
+      );
+      if (q == null) return;
+      quality = q;
+    }
+    await download(url, compress: choice == 'compress', quality: quality);
+  }
+
+  Future<void> download(String url,
+      {required bool compress, required String quality}) async {
+    final progressValue = ValueNotifier<double?>(null);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text('جاري التنزيل...'),
+        content: ValueListenableBuilder<double?>(
+          valueListenable: progressValue,
+          builder: (_, v, __) => LinearProgressIndicator(value: v),
+        ),
+      ),
+    );
+    try {
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(url));
+      final res = await req.close();
+      final dir = await getApplicationDocumentsDirectory();
+      var name = Uri.decodeComponent(Uri.parse(url).path.split('/').last);
+      if (name.isEmpty) name = 'file_${DateTime.now().millisecondsSinceEpoch}';
+      final file = File('${dir.path}/$name');
+      final sink = file.openWrite();
+      var received = 0;
+      await for (final chunk in res) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (res.contentLength > 0) {
+          progressValue.value = received / res.contentLength;
+        }
+      }
+      await sink.close();
+      client.close();
+      String message = 'تم التنزيل ✅\n${file.path}';
+      if (compress) {
+        final out = await compressFile(file.path, quality);
+        if (out != null) {
+          await file.delete();
+          message = 'تم التنزيل والضغط وحذف الأصل ✅\n$out';
+        } else {
+          message = 'تم التنزيل، بس فشل الضغط\n${file.path}';
+        }
+      }
+      if (mounted) {
+        Navigator.pop(context);
+        showDialog(
+          context: context,
+          builder: (_) => AlertDialog(
+            content: Text(message),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('تمام'))
+            ],
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ: $err')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              IconButton(
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: () async {
+                    if (await controller.canGoBack()) controller.goBack();
+                  }),
+              IconButton(
+                  icon: const Icon(Icons.arrow_forward),
+                  onPressed: () async {
+                    if (await controller.canGoForward()) controller.goForward();
+                  }),
+              IconButton(
+                  icon: const Icon(Icons.refresh),
+                  onPressed: controller.reload),
+              IconButton(
+                  icon: const Icon(Icons.home),
+                  onPressed: () =>
+                      controller.loadRequest(Uri.parse(settings.homepage))),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: TextField(
+            controller: address,
+            decoration: const InputDecoration(
+              hintText: 'ابحث أو اكتب رابط',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            onSubmitted: go,
+          ),
+        ),
+        if (progress < 1) LinearProgressIndicator(value: progress),
+        Expanded(child: WebViewWidget(controller: controller)),
+      ],
+    );
+  }
+}
