@@ -30,7 +30,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> pick() async {
     final result = await FilePicker.pickFiles(type: FileType.video);
     if (result == null) return;
-    final f = result.files.single;
+    final f = result.single;
     setState(() {
       name = f.name;
       sizeMb = f.size / 1024 / 1024;
