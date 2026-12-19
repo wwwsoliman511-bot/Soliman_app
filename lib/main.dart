@@ -303,5 +303,4 @@ class _BrowserTabState extends State<BrowserTab> {
           return NavigationDecision.navigate;
         },
       ));
-    if (settings.desktop) {
-      controller.setUserAgent(
+      if (settings.desktop) controller.setUserAgent('Mozilla/5.0');
