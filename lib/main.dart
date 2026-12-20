@@ -197,7 +197,7 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       body: IndexedStack(
         index: index,
-        children: const [FilesTab(), BrowserTab(), SettingsTab()],
+        children: [FilesTab(), BrowserTab(), SettingsTab()],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
@@ -263,7 +263,7 @@ class _FilesTabState extends State<FilesTab> {
   }
 
   Future<void> pickAndCompress() async {
-    final result = await FilePicker.platform.pickFiles();
+    final result = await FilePicker.pickFiles()
     final path = result?.files.single.path;
     if (path == null || !mounted) return;
     showDialog(
@@ -620,4 +620,4 @@ class _BrowserTabState extends State<BrowserTab> {
               onPressed: () => Navigator.pop(context, 'normal'),
               child: const Text('تنزيل عادي')),
           FilledButton(
-              onPressed: () => Navigator.pop(context, 'compress'
+              Navigator.pop(context, 'compress'),
