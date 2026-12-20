@@ -264,7 +264,7 @@ class _FilesTabState extends State<FilesTab> {
 
   Future<void> pickAndCompress() async {
     final result = await FilePicker.pickFiles()
-    final path = result?.files.single.path;
+    final path = (result == null || result.isEmpty) ? null : result.first.path;
     if (path == null || !mounted) return;
     showDialog(
       context: context,
@@ -620,4 +620,272 @@ class _BrowserTabState extends State<BrowserTab> {
               onPressed: () => Navigator.pop(context, 'normal'),
               child: const Text('تنزيل عادي')),
           FilledButton(
-              Navigator.pop(context, 'compress'),
+                            onPressed: () => Navigator.pop(context, 'compress'),
+              child: const Text('تنزيل ثم ضغط')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    var quality = settings.quality;
+    if (choice == 'compress' && mounted) {
+      final q = await showDialog<String>(
+        context: context,
+        builder: (_) => SimpleDialog(
+          title: const Text('اختر جودة الضغط'),
+          children: [
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'small'),
+                child: const Text('صغير')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'balanced'),
+                child: const Text('متوازن')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'high'),
+                child: const Text('عالي')),
+          ],
+        ),
+      );
+      if (q == null) return;
+      quality = q;
+    }
+    await download(url, compress: choice == 'compress', quality: quality);
+  }
+
+  Future<void> download(String url,
+      {required bool compress, required String quality}) async {
+    final progressValue = ValueNotifier<double?>(null);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text('جاري التنزيل...'),
+        content: ValueListenableBuilder<double?>(
+          valueListenable: progressValue,
+          builder: (_, v, __) => LinearProgressIndicator(value: v),
+        ),
+      ),
+    );
+    try {
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(url));
+      final res = await req.close();
+      final dir = await storageDir();
+      var name = Uri.decodeComponent(Uri.parse(url).path.split('/').last);
+      if (name.isEmpty) name = 'file_${DateTime.now().millisecondsSinceEpoch}';
+      final file = File('${dir.path}/$name');
+      final sink = file.openWrite();
+      var received = 0;
+      await for (final chunk in res) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (res.contentLength > 0) {
+          progressValue.value = received / res.contentLength;
+        }
+      }
+      await sink.close();
+      client.close();
+      var message = 'تم التنزيل\n${file.path}';
+      if (compress) {
+        final out = await compressFile(file.path, quality);
+        if (out != null) {
+          if (settings.deleteOriginal) await file.delete();
+          message = 'تم التنزيل والضغط\n$out';
+        } else {
+          message = 'تم التنزيل، بس فشل الضغط\n${file.path}';
+        }
+      }
+      if (mounted) {
+        Navigator.pop(context);
+        showDialog(
+          context: context,
+          builder: (_) => AlertDialog(
+            content: Text(message),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('تمام'))
+            ],
+          ),
+        );
+      }
+    } catch (err) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ: $err')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('المتصفح')),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(children: [
+            IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () async {
+                  if (await controller.canGoBack()) controller.goBack();
+                }),
+            IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: controller.reload),
+            Expanded(
+              child: TextField(
+                controller: address,
+                decoration: const InputDecoration(
+                  hintText: 'ابحث أو اكتب رابط',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                onSubmitted: go,
+              ),
+            ),
+            IconButton(
+                icon: const Icon(Icons.home),
+                onPressed: () =>
+                    controller.loadRequest(Uri.parse(settings.homepage))),
+          ]),
+        ),
+        if (progress < 1) LinearProgressIndicator(value: progress),
+        Expanded(child: WebViewWidget(controller: controller)),
+      ]),
+    );
+  }
+}
+
+class SettingsTab extends StatefulWidget {
+  const SettingsTab({super.key});
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  Widget switchTile(String title, String subtitle, bool value,
+      void Function(bool) onChanged) {
+    return SwitchListTile(
+      title: Text(title),
+      subtitle: Text(subtitle),
+      value: value,
+      onChanged: (v) => setState(() {
+        onChanged(v);
+        settings.save();
+      }),
+    );
+  }
+
+  Future<void> pickChoice(String title, Map<String, String> options,
+      String current, void Function(String) onPick) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (_) => SimpleDialog(
+        title: Text(title),
+        children: options.entries
+            .map((e) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, e.key),
+                  child: Row(children: [
+                    Icon(e.key == current
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off),
+                    const SizedBox(width: 8),
+                    Text(e.value),
+                  ]),
+                ))
+            .toList(),
+      ),
+    );
+    if (choice != null) {
+      setState(() => onPick(choice));
+      settings.save();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('الإعدادات')),
+      body: ListView(children: [
+        switchTile('الوضع الداكن', 'طفه عشان يصير فاتح', settings.darkMode,
+            (v) => settings.darkMode = v),
+        ListTile(
+          leading: const Icon(Icons.folder),
+          title: const Text('مكان التخزين'),
+          subtitle: Text(settings.downloadPath.isEmpty
+              ? 'داخل التطبيق'
+              : settings.downloadPath),
+          onTap: () async {
+            final path = await FilePicker.getDirectoryPath();
+            if (path != null) {
+              setState(() => settings.downloadPath = path);
+              settings.save();
+            }
+          },
+        ),
+        const Divider(),
+        switchTile('الضغط التلقائي', 'يضغط أي ملف ينزل من المتصفح',
+            settings.autoCompress, (v) => settings.autoCompress = v),
+        switchTile('حذف الأصلي بعد الضغط', 'يمسح الملف قبل الضغط',
+            settings.deleteOriginal, (v) => settings.deleteOriginal = v),
+        ListTile(
+          leading: const Icon(Icons.compress),
+          title: const Text('جودة الضغط'),
+          subtitle: Text(settings.quality),
+          onTap: () => pickChoice(
+            'جودة الضغط',
+            {'small': 'صغير', 'balanced': 'متوازن', 'high': 'عالي'},
+            settings.quality,
+            (v) => settings.quality = v,
+          ),
+        ),
+        const Divider(),
+        switchTile('JavaScript', 'تشغيل جافاسكربت في المتصفح',
+            settings.javascript, (v) => settings.javascript = v),
+        switchTile('وضع سطح المكتب', 'يعرض المواقع بنسخة الكمبيوتر',
+            settings.desktop, (v) => settings.desktop = v),
+        ListTile(
+          leading: const Icon(Icons.search),
+          title: const Text('محرك البحث'),
+          subtitle: Text(settings.searchEngine),
+          onTap: () => pickChoice(
+            'محرك البحث',
+            {'google': 'Google', 'bing': 'Bing', 'duckduckgo': 'DuckDuckGo'},
+            settings.searchEngine,
+            (v) => settings.searchEngine = v,
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.home),
+          title: const Text('الصفحة الرئيسية'),
+          subtitle: Text(settings.homepage),
+          onTap: () async {
+            final controller = TextEditingController(text: settings.homepage);
+            final url = await showDialog<String>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: const Text('الصفحة الرئيسية'),
+                content: TextField(controller: controller),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('إلغاء')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, controller.text),
+                      child: const Text('حفظ')),
+                ],
+              ),
+            );
+            if (url != null && url.trim().isNotEmpty) {
+              var u = url.trim();
+              if (!u.startsWith('http')) u = 'https://$u';
+              setState(() => settings.homepage = u);
+              settings.save();
+            }
+          },
+        ),
+      ]),
+    );
+  }
+}
