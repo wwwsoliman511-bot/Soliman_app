@@ -472,8 +472,6 @@ class ViewerPage extends StatelessWidget {
       body = AudioView(path: path);
     } else if (e == 'pdf') {
       body = PdfViewPinch(controller: PdfControllerPinch(document: PdfDocument.openFile(path)));
-    } else if (['txt','md','log','json','xml','csv'].contains(e)) {
-      body = FutureBuilder<String>(
       } else if (['txt','md','log','json','xml','csv'].contains(e)) {
       body = FutureBuilder<String>(
         future: File(path).readAsString(),
