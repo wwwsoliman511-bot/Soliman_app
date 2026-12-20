@@ -263,7 +263,7 @@ class _FilesTabState extends State<FilesTab> {
   }
 
   Future<void> pickAndCompress() async {
-    final result = await FilePicker.pickFiles()
+    final result = await FilePicker.pickFiles();
     final path = (result == null || result.isEmpty) ? null : result.first.path;
     if (path == null || !mounted) return;
     showDialog(
