@@ -10,8 +10,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:video_player/video_player.dart';
-import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter_pdfview/flutter_pdfview.dart';
+import 'package:audioplayers/audioplayers.dart';import 'package:pdfx/pdfx.dart';
 
 void main() => runApp(const MyApp());
 
@@ -472,7 +471,7 @@ class ViewerPage extends StatelessWidget {
     } else if (isAudio(e)) {
       body = AudioView(path: path);
     } else if (e == 'pdf') {
-      body = PDFView(filePath: path);
+      body = PdfViewPinch(controller: PdfControllerPinch(document: PdfDocument.openFile(path)));
     } else if (['txt','md','log','json','xml','csv'].contains(e)) {
       body = FutureBuilder<String>(
   
