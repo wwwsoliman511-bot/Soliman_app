@@ -474,4 +474,280 @@ class ViewerPage extends StatelessWidget {
       body = PdfViewPinch(controller: PdfControllerPinch(document: PdfDocument.openFile(path)));
     } else if (['txt','md','log','json','xml','csv'].contains(e)) {
       body = FutureBuilder<String>(
-  
+      } else if (['txt','md','log','json','xml','csv'].contains(e)) {
+      body = FutureBuilder<String>(
+        future: File(path).readAsString(),
+        builder: (_, s) => s.hasData
+            ? SingleChildScrollView(padding: const EdgeInsets.all(16),
+                child: SelectableText(s.data!))
+            : const Center(child: CircularProgressIndicator()),
+      );
+    } else {
+      body = Center(child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.insert_drive_file, size: 80),
+          const SizedBox(height: 16),
+          Text(name, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => OpenFilex.open(path),
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('فتح بتطبيق آخر'),
+          ),
+        ]),
+      ));
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(name), actions: [
+        IconButton(icon: const Icon(Icons.open_in_new),
+            onPressed: () => OpenFilex.open(path)),
+      ]),
+      body: body,
+    );
+  }
+}
+
+class VideoView extends StatefulWidget {
+  final String path;
+  const VideoView({super.key, required this.path});
+  @override
+  State<VideoView> createState() => _VideoViewState();
+}
+class _VideoViewState extends State<VideoView> {
+  late final VideoPlayerController c;
+  @override
+  void initState() {
+    super.initState();
+    c = VideoPlayerController.file(File(widget.path))
+      ..initialize().then((_) { setState(() {}); c.play(); });
+  }
+  @override
+  void dispose() { c.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    if (!c.value.isInitialized) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+      AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+      VideoProgressIndicator(c, allowScrubbing: true),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        IconButton(icon: const Icon(Icons.replay_10), onPressed: () =>
+            c.seekTo(c.value.position - const Duration(seconds: 10))),
+        IconButton(
+          icon: Icon(c.value.isPlaying ? Icons.pause : Icons.play_arrow),
+          onPressed: () => setState(() =>
+              c.value.isPlaying ? c.pause() : c.play()),
+        ),
+        IconButton(icon: const Icon(Icons.forward_10), onPressed: () =>
+            c.seekTo(c.value.position + const Duration(seconds: 10))),
+      ]),
+    ]);
+  }
+}
+
+class AudioView extends StatefulWidget {
+  final String path;
+  const AudioView({super.key, required this.path});
+  @override
+  State<AudioView> createState() => _AudioViewState();
+}
+class _AudioViewState extends State<AudioView> {
+  final player = AudioPlayer();
+  bool playing = false;
+  @override
+  void initState() {
+    super.initState();
+    player.play(DeviceFileSource(widget.path));
+    playing = true;
+  }
+  @override
+  void dispose() { player.dispose(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.music_note, size: 100, color: Colors.amber),
+        const SizedBox(height: 24),
+        IconButton(iconSize: 72,
+          icon: Icon(playing ? Icons.pause_circle : Icons.play_circle),
+          onPressed: () async {
+            if (playing) { await player.pause(); }
+            else { await player.resume(); }
+            setState(() => playing = !playing);
+          }),
+      ]));
+  }
+}
+
+class BrowserTab extends StatefulWidget {
+  const BrowserTab({super.key});
+  @override
+  State<BrowserTab> createState() => _BrowserTabState();
+}
+class _BrowserTabState extends State<BrowserTab> {
+  late final WebViewController controller;
+  final address = TextEditingController();
+  double progress = 0;
+  static const downloadExts = [
+    'zip','rar','7z','pdf','mp4','mp3','jpg','jpeg','png',
+    'webp','apk','doc','docx','xls','xlsx','mov','mkv','webm'
+  ];
+  @override
+  void initState() {
+    super.initState();
+    controller = WebViewController()
+      ..setJavaScriptMode(settings.javascript
+          ? JavaScriptMode.unrestricted : JavaScriptMode.disabled)
+      ..setNavigationDelegate(NavigationDelegate(
+        onProgress: (p) => setState(() => progress = p / 100),
+        onPageStarted: (url) => address.text = url,
+        onNavigationRequest: (request) {
+          final e = extOf(Uri.parse(request.url).path);
+          if (downloadExts.contains(e)) {
+            askBeforeDownload(request.url);
+            return NavigationDecision.prevent;
+          }
+          return NavigationDecision.navigate;
+        },
+      ));
+    if (settings.desktop) controller.setUserAgent('Mozilla/5.0');
+    controller.loadRequest(Uri.parse(settings.homepage));
+  }
+  void go(String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final isUrl = t.contains('.') && !t.contains(' ');
+    final url = isUrl
+        ? (t.startsWith('http') ? t : 'https://$t')
+        : settings.searchUrl(t);
+    controller.loadRequest(Uri.parse(url));
+  }
+  Future<void> askBeforeDownload(String url) async {
+    if (!mounted) return;
+    if (settings.autoCompress) {
+      await download(url, compress: true, quality: settings.quality);
+      return;
+    }
+    final name = Uri.decodeComponent(Uri.parse(url).path.split('/').last);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('قبل التنفيذ'),
+        content: Text('تبغى تنزّل هذا الملف؟\n$name'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context),
+              child: const Text('إلغاء')),
+          TextButton(onPressed: () => Navigator.pop(context, 'normal'),
+              child: const Text('تنزيل عادي')),
+          FilledButton(onPressed: () => Navigator.pop(context, 'compress'),
+              child: const Text('تنزيل ثم ضغط')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    String quality = settings.quality;
+    if (choice == 'compress' && mounted) {
+      final q = await showDialog<String>(
+        context: context,
+        builder: (_) => SimpleDialog(
+          title: const Text('اختر جودة الضغط'),
+          children: [
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'small'),
+                child: const Text('صغير - توفير أكثر')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'balanced'),
+                child: const Text('متوازن')),
+            SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'high'),
+                child: const Text('عالي')),
+          ],
+        ),
+      );
+      if (q == null) return;
+      quality = q;
+    }
+    await download(url, compress: choice == 'compress', quality: quality);
+  }
+  Future<void> download(String url,
+      {required bool compress, required String quality}) async {
+    final progressValue = ValueNotifier<double?>(null);
+    showDialog(context: context, barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text('جاري التنزيل...'),
+        content: ValueListenableBuilder<double?>(
+          valueListenable: progressValue,
+          builder: (_, v, __) => LinearProgressIndicator(value: v),
+        ),
+      ));
+    try {
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(url));
+      final res = await req.close();
+      final dir = await getApplicationDocumentsDirectory();
+      var name = Uri.decodeComponent(Uri.parse(url).path.split('/').last);
+      if (name.isEmpty) name = 'file_${DateTime.now().millisecondsSinceEpoch}';
+      final file = File('${dir.path}/$name');
+      final sink = file.openWrite();
+      var received = 0;
+      await for (final chunk in res) {
+        received += chunk.length;
+        sink.add(chunk);
+        if (res.contentLength > 0) {
+          progressValue.value = received / res.contentLength;
+        }
+      }
+      await sink.close();
+      client.close();
+      String message = 'تم التنزيل ✅\n${file.path}';
+      if (compress) {
+        final out = await compressFile(file.path, quality);
+        if (out != null) {
+          if (settings.deleteOriginal) await file.delete();
+          message = 'تم التنزيل والضغط ✅\n$out';
+        } else {
+          message = 'تم التنزيل، بس فشل الضغط\n${file.path}';
+        }
+      }
+      if (mounted) {
+        Navigator.pop(context);
+        showDialog(context: context, builder: (_) => AlertDialog(
+          content: Text(message),
+          actions: [TextButton(onPressed: () => Navigator.pop(context),
+              child: const Text('تمام'))],
+        ));
+      }
+    } catch (err) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ: $err')));
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+        IconButton(icon: const Icon(Icons.arrow_back), onPressed: () async {
+          if (await controller.canGoBack()) controller.goBack();
+        }),
+        IconButton(icon: const Icon(Icons.refresh),
+            onPressed: controller.reload),
+        Expanded(child: TextField(
+          controller: address,
+          decoration: const InputDecoration(
+            hintText: 'ابحث أو اكتب رابط',
+            border: OutlineInputBorder(), isDense: true),
+          onSubmitted: go,
+        )),
+        IconButton(icon: const Icon(Icons.home), onPressed: () =>
+            controller.loadRequest(Uri.parse(settings.homepage))),
+      ])),
+      if (progress < 1) LinearProgressIndicator(value: progress),
+      Expanded(child: WebViewWidget(controller: controller)),
+    ]);
+  }
+}
